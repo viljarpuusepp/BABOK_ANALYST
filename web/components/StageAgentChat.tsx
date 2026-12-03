@@ -14,6 +14,7 @@ interface Props {
   stageNumber: number;
   initialMessages: StageChatMessage[];
   locked: boolean;
+  planLabel?: string;
 }
 
 function textOf(message: StageChatMessage) {
@@ -37,7 +38,7 @@ const chatMarkdownComponents: Components = {
   ),
 };
 
-export function StageAgentChat({ projectId, stageNumber, initialMessages, locked }: Props) {
+export function StageAgentChat({ projectId, stageNumber, initialMessages, locked, planLabel }: Props) {
   const router = useRouter();
   const [messages, setMessages] = useState(initialMessages);
   const [input, setInput] = useState('');
@@ -134,6 +135,9 @@ export function StageAgentChat({ projectId, stageNumber, initialMessages, locked
       </div>
 
       <div className="space-y-4 p-6">
+        {planLabel ? (
+          <p className="text-sm font-medium">{planLabel} · <a className="link-subtle underline" href="https://chatgpt.com/settings/usage">Manage ChatGPT usage</a></p>
+        ) : null}
         {locked ? (
           <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/70 dark:bg-amber-500/10 dark:text-amber-200">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />

@@ -8,9 +8,12 @@ import {
   StageChatError,
 } from '@/lib/stage-chat';
 import { isValidProjectId } from '@/lib/project-store';
+import { localChatGptPlan } from '@/lib/chatgpt-plan.mjs';
+import { assertPlanRequest } from '@/lib/chatgpt-plan-http';
+import { ChatGptPlanError } from '@/lib/chatgpt-responses.mjs';
 
 function errorResponse(error: unknown) {
-  if (error instanceof StageChatError) {
+  if (error instanceof StageChatError || error instanceof ChatGptPlanError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }
   return NextResponse.json(
@@ -40,17 +43,20 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   try {
+    const plan = localChatGptPlan();
+    if (plan) assertPlanRequest(req, plan.origin, true);
     const body = (await req.json()) as { action?: unknown; message?: unknown; provider?: unknown };
     const provider = typeof body.provider === 'string' ? body.provider : undefined;
+    const options = { provider, agentRunner: await plan?.stageRunner(provider) };
     const result = body.action === 'generate_draft'
-      ? await generateStageDraftFromChat(id, stageNumber, { provider })
+      ? await generateStageDraftFromChat(id, stageNumber, options)
       : body.action === 'start'
-        ? await startStageInterview(id, stageNumber, { provider })
+        ? await startStageInterview(id, stageNumber, options)
         : await sendStageChatMessage(
             id,
             stageNumber,
             typeof body.message === 'string' ? body.message : '',
-            { provider },
+            options,
           );
     revalidatePath(`/projects/${id}`);
     revalidatePath(`/projects/${id}/stages/${n}`);

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { headers } from 'next/headers';
 import { CalendarClock, ChevronLeft, ChevronRight, FileText, ShieldCheck, Sparkles } from 'lucide-react';
 import { DeliverableViewer } from '@/components/DeliverableViewer';
 import { QualityScoreCard } from '@/components/QualityScoreCard';
@@ -6,6 +7,8 @@ import { StageAgentChat } from '@/components/StageAgentChat';
 import { StageReviewPanel } from '@/components/StageReviewPanel';
 import { getProject, getStage, STAGE_LABELS } from '@/lib/project-store';
 import { getStageChatHistory } from '@/lib/stage-chat';
+import { localChatGptPlan } from '@/lib/chatgpt-plan.mjs';
+import { assertPlanRequest } from '@/lib/chatgpt-plan-http';
 
 export const revalidate = 30;
 
@@ -45,6 +48,17 @@ export default async function StagePage({
   const previousStage = currentIndex > 0 ? project.stages[currentIndex - 1] : null;
   const nextStage = currentIndex >= 0 && currentIndex < project.stages.length - 1 ? project.stages[currentIndex + 1] : null;
   const chatMessages = getStageChatHistory(id, stageNumber);
+  const plan = localChatGptPlan();
+  let planLabel: string | undefined;
+  if (plan) {
+    try {
+      assertPlanRequest({ headers: await headers() }, plan.origin);
+      const { planEnabled, model } = await plan.status();
+      if (planEnabled) planLabel = model ? `Using ChatGPT plan · ${model}` : 'ChatGPT plan: choose a model in AI settings';
+    } catch {
+      planLabel = 'ChatGPT plan settings unavailable';
+    }
+  }
 
   return (
     <div className="space-y-8">
@@ -92,6 +106,7 @@ export default async function StagePage({
             projectId={id}
             stageNumber={stageNumber}
             initialMessages={chatMessages}
+            planLabel={planLabel}
             locked={stage.status === 'approved' && !stage.revision_open}
           />
           {stage.deliverable ? <DeliverableViewer content={stage.deliverable} /> : null}

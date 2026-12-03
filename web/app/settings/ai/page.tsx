@@ -1,12 +1,29 @@
 import Link from 'next/link';
+import { headers } from 'next/headers';
 import { KeyRound, ShieldCheck } from 'lucide-react';
 import { AiSettingsPanel } from '@/components/AiSettingsPanel';
+import type { ChatGptPlanStatus } from '@/components/ChatGptPlanPanel';
 import { getAiSettings } from '@/lib/ai-settings';
+import { localChatGptPlan } from '@/lib/chatgpt-plan.mjs';
+import { assertPlanRequest } from '@/lib/chatgpt-plan-http';
+import { ChatGptPlanError } from '@/lib/chatgpt-responses.mjs';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AiSettingsPage() {
+export default async function AiSettingsPage({ searchParams }: { searchParams: Promise<{ chatgpt?: string }> }) {
   const settings = await getAiSettings();
+  const plan = localChatGptPlan();
+  const { chatgpt } = await searchParams;
+  let planStatus: ChatGptPlanStatus | undefined;
+  let planNotice: string | undefined;
+  if (plan) {
+    try {
+      assertPlanRequest({ headers: await headers() }, plan.origin);
+      planStatus = await plan.status();
+    } catch (error) {
+      planNotice = error instanceof ChatGptPlanError ? error.message : 'ChatGPT plan settings could not be loaded.';
+    }
+  }
 
   return (
     <div className="space-y-8">
@@ -36,7 +53,8 @@ export default async function AiSettingsPage() {
         </div>
       </section>
 
-      <AiSettingsPanel initialSettings={settings} />
+      {planNotice ? <p role="alert" className="text-sm">{planNotice}</p> : null}
+      <AiSettingsPanel initialSettings={settings} initialPlanStatus={planStatus} planOutcome={chatgpt} />
     </div>
   );
 }

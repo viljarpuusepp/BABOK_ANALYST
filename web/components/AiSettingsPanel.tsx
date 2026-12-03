@@ -4,13 +4,17 @@ import { useState } from 'react';
 import { AlertCircle, Check, ExternalLink, KeyRound, LoaderCircle, Star, Trash2 } from 'lucide-react';
 import type { AiProviderSetting, AiSettings } from '@/lib/ai-settings';
 import { ModelRoutingPanel } from './ModelRoutingPanel';
+import { ChatGptPlanPanel, type ChatGptPlanStatus } from './ChatGptPlanPanel';
 
 interface Props {
   initialSettings: AiSettings;
+  initialPlanStatus?: ChatGptPlanStatus;
+  planOutcome?: string;
 }
 
-export function AiSettingsPanel({ initialSettings }: Props) {
+export function AiSettingsPanel({ initialSettings, initialPlanStatus, planOutcome }: Props) {
   const [settings, setSettings] = useState(initialSettings);
+  const [planStatus, setPlanStatus] = useState(initialPlanStatus);
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [busyProvider, setBusyProvider] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +52,7 @@ export function AiSettingsPanel({ initialSettings }: Props) {
 
   return (
     <div className="space-y-5">
+      {planStatus ? <ChatGptPlanPanel status={planStatus} setStatus={setPlanStatus} outcome={planOutcome} /> : null}
       {error ? (
         <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/70 dark:bg-red-500/10 dark:text-red-300">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -152,7 +157,7 @@ export function AiSettingsPanel({ initialSettings }: Props) {
         })}
       </div>
 
-      <ModelRoutingPanel refreshKey={catalogVersion} />
+      <ModelRoutingPanel refreshKey={catalogVersion} planStatus={planStatus} />
     </div>
   );
 }

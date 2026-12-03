@@ -24,9 +24,11 @@ import type {
   RoutingProfileSummary,
 } from '@/lib/ai-settings';
 import { previewModelRoute, type RouteSource } from '@/lib/model-routing-preview';
+import type { ChatGptPlanStatus } from './ChatGptPlanPanel';
 
 interface Props {
   refreshKey: number;
+  planStatus?: ChatGptPlanStatus;
 }
 
 const PROFILE_LABELS: Record<string, string> = {
@@ -269,7 +271,7 @@ function RuleEditor({
   );
 }
 
-export function ModelRoutingPanel({ refreshKey }: Props) {
+export function ModelRoutingPanel({ refreshKey, planStatus }: Props) {
   const [catalog, setCatalog] = useState<AiModelCatalog | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -339,6 +341,7 @@ export function ModelRoutingPanel({ refreshKey }: Props) {
     [catalog],
   );
   const configuredCount = previewContext.availableProviders.length;
+  const planAccount = planStatus?.accounts.find((account) => account.clientId === planStatus.active);
 
   function change(next: ModelRouting) {
     setRouting(next);
@@ -352,6 +355,21 @@ export function ModelRoutingPanel({ refreshKey }: Props) {
   }
 
   function summary(profileId: string | null, stage: number | null) {
+    if (planStatus?.planEnabled) {
+      const detail = !planAccount?.connected ? 'Sign in again in ChatGPT plan settings.'
+        : !planAccount.plan ? 'Grant ChatGPT plan usage in settings.'
+        : !planStatus.model ? 'Choose a model in ChatGPT plan settings.'
+        : 'No API key required.';
+      return (
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-semibold text-slate-700 dark:text-slate-200">Effective in browser:</span>
+          <span className="rounded-md bg-brand-50 px-1.5 py-0.5 font-mono text-brand-700 dark:bg-brand-500/10 dark:text-brand-300">
+            ChatGPT plan{planStatus.model ? ` · ${planStatus.model}` : ''}
+          </span>
+          <span>{detail}</span>
+        </span>
+      );
+    }
     const preview = previewModelRoute(routing, profileId, stage, previewContext);
     if (preview.candidates.length === 0) {
       return <span className="text-amber-700 dark:text-amber-300">No configured provider — add an API key above.</span>;
@@ -392,7 +410,7 @@ export function ModelRoutingPanel({ refreshKey }: Props) {
       setState(body);
       setRouting(body.routing);
       setDirty(false);
-      setMessage({ type: 'success', text: 'Model routing saved. New interview turns and drafts use it immediately.' });
+      setMessage({ type: 'success', text: 'API-key routing saved.' });
     } catch (error) {
       setMessage({ type: 'error', text: error instanceof Error ? error.message : 'Unable to save model routing.' });
     } finally {
@@ -474,9 +492,14 @@ export function ModelRoutingPanel({ refreshKey }: Props) {
             <div>
               <h2 className="text-lg font-semibold text-slate-950 dark:text-white">Advanced model routing</h2>
               <p className="max-w-3xl text-sm text-slate-600 dark:text-slate-400">
-                Route interviews and draft generation per pipeline profile and per stage. The most specific level wins:
+                Configure API-key routing per pipeline profile and stage. The most specific level wins:
                 stage → profile default → global default → active provider. Leave a field empty to inherit it.
               </p>
+              {planStatus?.planEnabled ? (
+                <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+                  ChatGPT plan is selected for browser interviews and drafts. These API-key controls don’t change the plan model or provide a fallback for plan requests.
+                </p>
+              ) : null}
             </div>
           </div>
           <button
