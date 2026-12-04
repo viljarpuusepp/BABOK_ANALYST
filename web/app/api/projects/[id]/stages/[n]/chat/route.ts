@@ -45,7 +45,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const plan = localChatGptPlan();
     if (plan) assertPlanRequest(req, plan.origin, true);
-    const body = (await req.json()) as { action?: unknown; message?: unknown; provider?: unknown };
+    const body = (await req.json()) as { action?: unknown; message?: unknown; provider?: unknown; attachment?: unknown };
     const provider = typeof body.provider === 'string' ? body.provider : undefined;
     const options = { provider, agentRunner: await plan?.stageRunner(provider) };
     const result = body.action === 'generate_draft'
@@ -57,6 +57,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
             stageNumber,
             typeof body.message === 'string' ? body.message : '',
             options,
+            body.attachment,
           );
     revalidatePath(`/projects/${id}`);
     revalidatePath(`/projects/${id}/stages/${n}`);

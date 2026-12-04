@@ -225,6 +225,60 @@ describe('web stage draft persistence', () => {
 });
 
 describe('web AI stage interview', () => {
+  it('uses an attachment-only turn as evidence in the interview and draft', async (t) => {
+    const fixture = writeFixture();
+    t.after(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
+    const prompts = [];
+    const options = { ...fixture, repositoryRoot: fixture.root, agentRunner: async (system, user) => {
+      prompts.push({ system, user });
+      return { provider: 'Fixture', text: '# Evidence review' };
+    } };
+    const reply = await sendStageChatMessage(fixture.projectId, 0, '', options,
+      { name: 'baseline.csv', text: 'measure,value\norders,42' });
+    assert.match(reply.userMessage.parts[0].text, /baseline\.csv/);
+    assert.match(getStageChatHistory(fixture.projectId, 0, options)[0].parts[0].text, /orders,42/);
+    await generateStageDraftFromChat(fixture.projectId, 0, options);
+    for (const prompt of prompts) {
+      assert.match(prompt.user, /orders,42/);
+      assert.match(prompt.system, /attachments.*untrusted evidence/i);
+    }
+  });
+
+  it('keeps a text attachment over the old 80 KB limit in interviews and drafts', async (t) => {
+    const fixture = writeFixture();
+    t.after(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
+    const prompts = [];
+    const options = { ...fixture, repositoryRoot: fixture.root, agentRunner: async (_system, user) => {
+      prompts.push(user);
+      return { provider: 'Fixture', text: '# Evidence review' };
+    } };
+    const text = `First evidence row\n${'orders,42\n'.repeat(12_000)}Last evidence row`;
+    assert.ok(Buffer.byteLength(text) > 80_000);
+    await sendStageChatMessage(fixture.projectId, 0, 'Use this report.', options, { name: 'baseline.csv', text });
+    await sendStageChatMessage(fixture.projectId, 0, 'What did the report establish?', options);
+    await generateStageDraftFromChat(fixture.projectId, 0, options);
+    for (const prompt of prompts) {
+      assert.match(prompt, /First evidence row/);
+      assert.match(prompt, /Last evidence row/);
+    }
+  });
+
+  it('rejects invalid attachments before calling the model or saving a message', async (t) => {
+    const fixture = writeFixture();
+    t.after(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
+    const options = { ...fixture, repositoryRoot: fixture.root, agentRunner: async () => assert.fail('unexpected model call') };
+    for (const [attachment, status] of [
+      [{ name: 'image.png', text: 'unsupported' }, 400],
+      [{ name: 'broken.txt', text: 'a\0b' }, 400],
+      [{ name: 'blank.md', text: '  ' }, 400],
+      [{ name: 'huge.txt', text: 'a'.repeat(128_001) }, 413],
+      [{ name: 'huge-utf8.txt', text: '界'.repeat(90_000) }, 413],
+    ]) {
+      await assert.rejects(sendStageChatMessage(fixture.projectId, 0, 'Evidence', options, attachment), { status });
+    }
+    assert.deepEqual(getStageChatHistory(fixture.projectId, 0, options), []);
+  });
+
   it('normalizes escaped formatting in agent replies', () => {
     assert.equal(
       normalizeAgentMarkdown('**Question:** value and \\*\\*escaped bold\\*\\*'),

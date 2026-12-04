@@ -8,6 +8,7 @@ import type { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { normalizeAgentMarkdown } from '@/lib/chat-markdown';
 import type { StageChatMessage } from '@/lib/stage-chat';
+import { STAGE_ATTACHMENT_MAX_BYTES, STAGE_ATTACHMENT_SIZE_ERROR } from '@/lib/stage-attachment-limits';
 
 interface Props {
   projectId: string;
@@ -42,11 +43,13 @@ export function StageAgentChat({ projectId, stageNumber, initialMessages, locked
   const router = useRouter();
   const [messages, setMessages] = useState(initialMessages);
   const [input, setInput] = useState('');
+  const [attachment, setAttachment] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [provider, setProvider] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isPending, startTransition] = useTransition();
   const chatContainerRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const busy = isLoading || isPending;
 
   useEffect(() => {
@@ -56,7 +59,7 @@ export function StageAgentChat({ projectId, stageNumber, initialMessages, locked
     }
   }, [messages]);
 
-  async function post(payload: { message: string } | { action: 'start' | 'generate_draft' }) {
+  async function post(payload: { message: string; attachment?: { name: string; text: string } } | { action: 'start' | 'generate_draft' }) {
     setError(null);
     setIsLoading(true);
     try {
@@ -68,12 +71,13 @@ export function StageAgentChat({ projectId, stageNumber, initialMessages, locked
       const body = (await response.json().catch(() => null)) as {
         error?: string;
         message?: StageChatMessage;
+        userMessage?: StageChatMessage;
         provider?: string;
       } | null;
       if (!response.ok || !body?.message) {
         throw new Error(body?.error ?? `Agent request failed with status ${response.status}`);
       }
-      setMessages((current) => [...current, body.message!]);
+      setMessages((current) => [...current, ...(body.userMessage ? [body.userMessage] : []), body.message!]);
       setProvider(body.provider || null);
     } finally {
       setIsLoading(false);
@@ -83,16 +87,22 @@ export function StageAgentChat({ projectId, stageNumber, initialMessages, locked
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const message = input.trim();
-    if (!message || busy) return;
-    setInput('');
-    const userMessage: StageChatMessage = { role: 'user', parts: [{ text: message }] };
-    setMessages((current) => [...current, userMessage]);
+    if ((!message && !attachment) || busy) return;
+    setIsLoading(true);
     try {
-      await post({ message });
+      let fileEvidence: { name: string; text: string } | undefined;
+      if (attachment) {
+        if (attachment.size > STAGE_ATTACHMENT_MAX_BYTES) throw new Error(STAGE_ATTACHMENT_SIZE_ERROR);
+        fileEvidence = { name: attachment.name, text: await attachment.text() };
+      }
+      await post({ message, attachment: fileEvidence });
+      setInput('');
+      setAttachment(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     } catch (err) {
-      setMessages((current) => current.filter((entry) => entry !== userMessage));
-      setInput(message);
       setError(err instanceof Error ? err.message : 'AI agent request failed');
+    } finally {
+      setIsLoading(false);
     }
   }
 
@@ -203,9 +213,8 @@ export function StageAgentChat({ projectId, stageNumber, initialMessages, locked
           ) : null}
         </div>
 
-        {messages.length > 0 ? (
-          <>
-            <form onSubmit={handleSubmit} className="flex gap-3">
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div className="flex gap-3">
               <textarea
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
@@ -215,19 +224,43 @@ export function StageAgentChat({ projectId, stageNumber, initialMessages, locked
                     event.currentTarget.form?.requestSubmit();
                   }
                 }}
-                placeholder="Answer the analyst…"
+                placeholder={messages.length ? 'Answer the analyst…' : 'Start with a message or evidence file…'}
                 aria-label="Message to AI analyst"
+                disabled={busy}
                 className="min-h-14 flex-1 resize-none rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100 dark:border-slate-800 dark:bg-slate-950 dark:text-white dark:focus:ring-brand-500/10"
               />
               <button
                 type="submit"
-                disabled={!input.trim() || busy}
+                disabled={(!input.trim() && !attachment) || busy}
                 aria-label="Send message"
                 className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50"
               >
                 <Send className="h-5 w-5" />
               </button>
-            </form>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <label className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">Attach evidence</span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".txt,.md,.csv,.tsv,.log"
+                disabled={busy}
+                aria-describedby="stage-attachment-help"
+                onChange={(event) => setAttachment(event.currentTarget.files?.[0] ?? null)}
+                className="max-w-full text-sm file:mr-2 file:rounded-lg file:border-0 file:px-3 file:py-2"
+              />
+            </label>
+            {attachment ? <button type="button" disabled={busy} className="link-subtle underline" onClick={() => {
+              setAttachment(null);
+              if (fileInputRef.current) fileInputRef.current.value = '';
+            }}>Remove file</button> : null}
+          </div>
+          <p id="stage-attachment-help" className="text-xs text-slate-600 dark:text-slate-400">
+            One UTF-8 TXT, Markdown, CSV, TSV or LOG file, up to 256 KB and 128,000 characters. Sent text is saved in the interview and shared with the selected AI provider.
+          </p>
+        </form>
+        {messages.length > 0 ? (
             <div className="flex justify-end">
               <button
                 type="button"
@@ -239,7 +272,6 @@ export function StageAgentChat({ projectId, stageNumber, initialMessages, locked
                 Generate and save draft
               </button>
             </div>
-          </>
         ) : null}
       </div>
     </section>

@@ -60,6 +60,8 @@ OAuth credentials are stored outside the repository. On Windows, `~/.babok-chatg
 | `/projects/[id]/stages/[n]` | Stage view — deliverable + approve/reject |
 | `/projects/[id]/export` | Download ZIP of all deliverables |
 
+In the stage interview, **Attach evidence** accepts one UTF-8 `.txt`, `.md`, `.csv`, `.tsv` or `.log` file per message, including the first turn. A file may contain up to 256 KB and 128,000 characters; the optional typed message has a separate 20,000-character limit. Selecting a file does not send it; pressing **Send** shares its text with the configured AI provider and saves it in the stage interview. PDF, Office files and images are not supported by this input.
+
 ## Development
 
 ```bash
